@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.coverage
+htmlcov/
+# never commit a real denylist
+*.denylist
+denylist*.txt
+.infra-opsec/
