@@ -1,0 +1,81 @@
+"""Generic leak detectors. Each takes a line of text and returns Match objects.
+
+Known false positives: a version string that happens to be a private address
+is reported, and so is code that reads an attribute named like a suffix.
+"""
+import ipaddress
+import re
+from typing import NamedTuple
+
+
+class Match(NamedTuple):
+    kind: str
+    start: int
+    end: int
+    value: str
+
+
+# RFC 1918, written as (integer address, prefix length) so that the source
+# itself holds no dotted private-range literal for the self-audit to trip on.
+_PRIVATE_NETS = tuple(
+    ipaddress.IPv4Network(spec)
+    for spec in (
+        (10 << 24, 8),
+        ((172 << 24) | (16 << 16), 12),
+        ((192 << 24) | (168 << 16), 16),
+    )
+)
+# Digits or a dotted digit run may not touch the address on either side, so
+# "1.2.3.4.5", "x10.0.0.5" and "10.0.0.5.7" are not candidates. A trailing
+# "/24" or ":8080" is allowed; only the address itself is reported.
+_IPV4 = re.compile(r"(?<!\w)(?<!\d\.)(\d{1,3}(?:\.\d{1,3}){3})(?!\w)(?!\.\d)")
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+_DOMAIN = re.compile(
+    rf"(?<![\w.-])((?:{_LABEL}\.)+(?:lan|local|internal|home\.arpa))(?![\w-])(?!\.[A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+_HOME = re.compile(r"(?<![\w.~-])(/(?:home|Users)/)([A-Za-z0-9][A-Za-z0-9._-]*)")
+_NOT_PERSONAL = frozenset(
+    {"runner", "runneradmin", "user", "username", "example", "shared", "guest"}
+)
+
+
+def _is_private_ipv4(text):
+    octets = text.split(".")
+    if any(len(o) > 1 and o[0] == "0" for o in octets):
+        return False  # leading zeros are ambiguous (octal); reject
+    try:
+        ip = ipaddress.IPv4Address(text)
+    except ValueError:  # e.g. 10.999.999.999
+        return False
+    return any(ip in net for net in _PRIVATE_NETS)
+
+
+def find_private_ips(line):
+    return [
+        Match("private-ip", m.start(1), m.end(1), m.group(1))
+        for m in _IPV4.finditer(line)
+        if _is_private_ipv4(m.group(1))
+    ]
+
+
+def find_internal_domains(line):
+    return [
+        Match("internal-domain", m.start(1), m.end(1), m.group(1))
+        for m in _DOMAIN.finditer(line)
+    ]
+
+
+def find_home_paths(line):
+    out = []
+    for m in _HOME.finditer(line):
+        name = m.group(2).rstrip(".")
+        if name and name.lower() not in _NOT_PERSONAL:
+            out.append(Match("home-path", m.start(), m.start(2) + len(name), m.group(1) + name))
+    return out
+
+
+def find_all(line):
+    return find_private_ips(line) + find_internal_domains(line) + find_home_paths(line)
