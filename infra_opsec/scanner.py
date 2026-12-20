@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from .detectors import find_all
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
-_SKIP_DIRS = frozenset({".git"})
+# Git's own data: a directory in a normal clone, a "gitdir:" pointer file in a
+# worktree or a submodule. Neither is ever part of a commit.
+_SKIP_NAMES = frozenset({".git"})
 
 
 def fingerprint(value, salt):
@@ -102,8 +104,10 @@ def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
     skip = {os.path.realpath(p) for p in skip_paths}
     result = ScanResult()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_NAMES)
         for name in sorted(filenames):
+            if name in _SKIP_NAMES:
+                continue
             full = os.path.join(dirpath, name)
             if os.path.islink(full) or os.path.realpath(full) in skip:
                 continue

@@ -87,6 +87,17 @@ class ScanTreeTests(unittest.TestCase):
         self.write(".git/config", "url = host1.lan\n")
         self.assertEqual(scan_tree(self.root).findings, [])
 
+    def test_git_file_is_skipped_at_any_depth(self):
+        # In a worktree or a submodule, ".git" is a file pointing to the git dir.
+        line = "gitdir: /home/alice/repo/.git/worktrees/x\n"
+        self.write(".git", line)
+        self.write("vendor/sub/.git", line)
+        self.write("notes.txt", line)
+        result = scan_tree(self.root)
+        self.assertEqual([(f.path, f.line, f.kind) for f in result.findings],
+                         [("notes.txt", 1, "home-path")])
+        self.assertEqual(result.files_scanned, 1)
+
     def test_binary_and_oversized_files_are_skipped_and_counted(self):
         self.write("blob.bin", b"\0\0 10.0.0.5")
         self.write("big.txt", "10.0.0.5\n" + "x" * (2 * 1024 * 1024))
