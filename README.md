@@ -20,7 +20,6 @@ Every mode accepts `--format json`: see [docs/json-output.md](docs/json-output.m
 
 - A `.local` name immediately followed by `(`, or in the module path of a Python
   import line (`threading.local()`, `from <package>.local import <name>`).
-  A host name written right before `(` is therefore missed.
 - Kubernetes cluster DNS: names ending in `cluster.local`.
 - A whole RFC 1918 block written with its own prefix (`10.0.0.0/8`,
   `172.16.0.0/12`, `192.168.0.0/16`). The same address bare or with another
@@ -103,8 +102,8 @@ reason = "Public sample used in the manual"   # mandatory
   directory level; `**` crosses levels.
 - A missing `reason`, an unknown key or an invalid range is an error (exit `2`).
 - Every run reports how many findings were allowed, and warns about entries that
-  allowed nothing. An entry without `paths`, or with `"**"` among them, also
-  gets a warning.
+  allowed nothing. An entry without `paths`, or with `"**"` or `"**/*"` among
+  them, also gets a warning.
 - To audit exceptions before publishing, `--show-allowed` lists each allowed
   finding with its location, detector, fingerprint and the entry's reason.
 - The file is published with your repository: **never put a real value in it**.
@@ -113,6 +112,8 @@ reason = "Public sample used in the manual"   # mandatory
 
 ### Known limits
 
+- A real host name ending in `.local` and written immediately before `(` is no
+  longer reported by the generic detector. A denylist still catches it.
 - A range is compared with the address only. A wider CIDR written in a file,
   starting at the same address as an allowed range, is allowed too.
 - The allowlist is read from the root of the scanned directory. Scanning a

@@ -56,7 +56,7 @@ class Entry:
         self.reason = table["reason"].strip()
         self.value = table["value"].strip()
         self.paths = None if paths is None else [_glob(p) for p in paths]
-        self.covers_every_file = paths is not None and "**" in paths
+        self.covers_every_file = paths is not None and not {"**", "**/*"}.isdisjoint(paths)
         try:
             self.network = ipaddress.ip_network(self.value)
         except ValueError:

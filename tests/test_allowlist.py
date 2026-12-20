@@ -35,10 +35,10 @@ class AllowlistCase(unittest.TestCase):
 
 
 class BroadPathTests(AllowlistCase):
-    WARNING = 'entry 1: paths "**" covers every file'
+    WARNING = "entry 1: paths cover every file"
 
     def test_double_star_is_warned_about(self):
-        for paths in (["**"], ["tests/**", "**"]):
+        for paths in (["**"], ["tests/**", "**"], ["**/*"], ["tests/**", "**/*"]):
             with self.subTest(paths=paths):
                 self.write(FILENAME, entry("10.0.0.0/24", paths))
                 self.write("a.txt", "10.0.0.5\n")
@@ -51,7 +51,7 @@ class BroadPathTests(AllowlistCase):
         self.write("a.txt", "10.0.0.5\n")
         code, _, err = self.scan()
         self.assertEqual(code, 1)
-        self.assertNotIn("covers every file", err)
+        self.assertNotIn("cover every file", err)
 
 
 class AllowTests(AllowlistCase):
