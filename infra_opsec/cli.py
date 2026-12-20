@@ -21,6 +21,8 @@ def build_parser():
     scan.add_argument("--denylist-format", choices=FORMATS, default="auto")
     scan.add_argument("--no-redact", action="store_true",
                       help="print full matched values (default: sha256 fingerprints)")
+    scan.add_argument("--show-allowed", action="store_true",
+                      help="list each finding the allowlist excepted, with its reason")
     scan.add_argument("--fingerprint-salt",
                       help="fixed salt so fingerprints are comparable between runs "
                            "(default: random per run)")
@@ -37,6 +39,10 @@ def main(argv=None):
     except AllowlistError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
+    for entry in allowlist.entries:
+        if entry.paths is None:
+            print(f"warning: {ALLOWLIST}: entry {entry.number}: entry applies to the "
+                  "whole repository", file=sys.stderr)
 
     denylist, skip = None, []
     if args.denylist:
@@ -58,6 +64,9 @@ def main(argv=None):
     salt = (args.fingerprint_salt or "").encode() or secrets.token_bytes(16)
     for finding in result.findings:
         print(finding.display(not args.no_redact, salt))
+    if args.show_allowed:
+        for allowed in result.allowed:
+            print(allowed.display(not args.no_redact, salt, denylist))
 
     for entry in allowlist.stale():
         shown = "" if not args.no_redact else f" ({entry.value})"
@@ -66,7 +75,7 @@ def main(argv=None):
 
     files = len({f.path for f in result.findings})
     print(f"{len(result.findings)} finding(s) in {files} file(s); "
-          f"{result.allowed} allowed by {ALLOWLIST}; "
+          f"{len(result.allowed)} allowed by {ALLOWLIST}; "
           f"{result.files_scanned} file(s) scanned, {result.skipped_binary} binary and "
           f"{result.skipped_large} oversized skipped", file=sys.stderr)
     return EXIT_FINDINGS if result.findings else EXIT_CLEAN

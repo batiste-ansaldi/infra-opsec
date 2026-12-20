@@ -28,7 +28,18 @@ reason = "Public sample used in the manual"   # mandatory
   directory level; `**` crosses levels.
 - A missing `reason`, an unknown key or an invalid range is an error (exit `2`).
 - Every run reports how many findings were allowed, and warns about entries that
-  allowed nothing.
+  allowed nothing. An entry without `paths` also gets a warning.
+- To audit exceptions before publishing, `--show-allowed` lists each allowed
+  finding with its location, detector, fingerprint and the entry's reason.
 - The file is published with your repository: **never put a real value in it**.
   Its own `value = ...` lines are not reported (they are counted as allowed).
   Anything else in it, comments and reasons included, is scanned as usual.
+
+### Known limits
+
+- A range is compared with the address only. A wider CIDR written in a file,
+  starting at the same address as an allowed range, is allowed too.
+- The allowlist is read from the root of the scanned directory. Scanning a
+  subdirectory ignores it, so more findings are reported.
+- An allowlist that is not committed yet is honoured all the same.
+- Python 3.11 or later is required (the file is read with `tomllib`).

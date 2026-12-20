@@ -1,6 +1,7 @@
 """Working-tree scan. Git history is out of scope here (see I2)."""
 import hashlib
 import os
+import re
 from dataclasses import dataclass, field
 
 from .detectors import find_all
@@ -28,18 +29,53 @@ class Finding:
         return f"{self.path}:{self.line}: {self.kind} {shown}"
 
 
+@dataclass(frozen=True)
+class Allowed:
+    finding: Finding
+    entries: tuple  # the allowlist entries that except it
+
+    def display(self, redact, salt, denylist=None):
+        why = "; ".join(
+            f"entry {e.number}: {_reason(e, self.finding.value, redact, denylist)}"
+            for e in self.entries)
+        return f"allowed: {self.finding.display(redact, salt)} {why}"
+
+
+def _reason(entry, value, redact, denylist):
+    """The entry's reason on one line. It is free text, so when redacting, mask
+    the values it repeats and anything a detector would report."""
+    text = " ".join(entry.reason.split())
+    text = "".join(c if c.isprintable() else "?" for c in text)
+    if not redact:
+        return text
+    spans = [(m.start, m.end) for m in find_all(text)]
+    if denylist:
+        spans += [(s, e) for s, e, _ in denylist.find(text)]
+    for known in (value, entry.value):
+        spans += [m.span() for m in re.finditer(re.escape(known), text, re.IGNORECASE)]
+    merged = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(end, merged[-1][1])
+        else:
+            merged.append([start, end])
+    for start, end in reversed(merged):
+        text = text[:start] + "[redacted]" + text[end:]
+    return text
+
+
 @dataclass
 class ScanResult:
     findings: list = field(default_factory=list)
-    allowed: int = 0
+    allowed: list = field(default_factory=list)
     files_scanned: int = 0
     skipped_binary: int = 0
     skipped_large: int = 0
 
 
 def scan_text(text, path, denylist=None, allowlist=None):
-    """Return (findings, number of generic findings excepted by the allowlist)."""
-    findings, allowed = [], 0
+    """Return (findings, generic findings excepted by the allowlist)."""
+    findings, allowed = [], []
     for lineno, line in enumerate(text.splitlines(), 1):
         matches = []
         if denylist:
@@ -53,10 +89,12 @@ def scan_text(text, path, denylist=None, allowlist=None):
             # A denylisted value stays a finding even when only a generic
             # detector caught it (their token boundaries differ).
             denied = kind == "denylist" or (denylist and value.lower() in denylist.values)
-            if not denied and allowlist and allowlist.allows(path, line, value):
-                allowed += 1
-                continue
-            findings.append(Finding(path, lineno, kind, value))
+            finding = Finding(path, lineno, kind, value)
+            entries = [] if denied or not allowlist else allowlist.allows(path, line, value)
+            if entries:
+                allowed.append(Allowed(finding, tuple(entries)))
+            else:
+                findings.append(finding)
     return findings, allowed
 
 

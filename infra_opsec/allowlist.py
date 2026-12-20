@@ -53,6 +53,7 @@ class Entry:
         ):
             raise AllowlistError(f"{where}: 'paths' must be a non-empty list of globs")
         self.number = number
+        self.reason = table["reason"].strip()
         self.value = table["value"].strip()
         self.paths = None if paths is None else [_glob(p) for p in paths]
         try:
@@ -86,15 +87,17 @@ class Allowlist:
         self._used = set()
 
     def allows(self, path, line, value):
-        """Whether a generic finding is excepted. Never ask for denylist values."""
+        """Entries excepting a generic finding (none: it stands). Never ask for
+        denylist values."""
         # The committed allowlist has to spell out its values. Only its own
         # 'value' lines are excepted, and that does not count as using an entry.
         if path == FILENAME and _DECLARATION.match(line):
-            if any(e.declares(value) for e in self.entries):
-                return True
+            declaring = [e for e in self.entries if e.declares(value)]
+            if declaring:
+                return declaring
         hits = [e for e in self.entries if e.matches_path(path) and e.matches_value(value)]
         self._used.update(e.number for e in hits)
-        return bool(hits)
+        return hits
 
     def stale(self):
         """Entries that allowed nothing so far."""

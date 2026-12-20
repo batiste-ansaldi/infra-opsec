@@ -100,6 +100,50 @@ class StaleTests(AllowlistCase):
         self.assertIn("(host1.lan)", self.scan("--no-redact")[2])
 
 
+class UnscopedWarningTests(AllowlistCase):
+    def test_entry_without_paths_warns_but_does_not_fail(self):
+        self.write(FILENAME, entry("host1.lan", ["docs/**"]) + entry("10.0.0.0/24"))
+        self.write("a.txt", "10.0.0.5\n")
+        code, _, err = self.scan()
+        self.assertEqual(code, 0)
+        self.assertIn("entry 2: entry applies to the whole repository", err)
+        self.assertNotIn("entry 1: entry applies", err)
+
+
+class ShowAllowedTests(AllowlistCase):
+    def setUp(self):
+        super().setUp()
+        self.write(FILENAME, entry("10.0.0.0/24", ["tests/**", FILENAME],
+                                   reason="lab 10.0.0.5 and nas sample"))
+        self.write("tests/a.py", "x\n10.0.0.5\n")
+
+    def test_lists_location_detector_fingerprint_and_reason(self):
+        code, out, _ = self.scan("--show-allowed", "--fingerprint-salt", "s")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"allowed: tests/a\.py:2: private-ip \[sha256:[0-9a-f]{8}\] "
+                              r"entry 1: lab \[redacted\] and nas sample")
+        self.assertIn(f"allowed: {FILENAME}:2: private-ip", out)
+        self.assertNotIn("10.0.0.", out)
+
+    def test_nothing_is_listed_without_the_flag(self):
+        self.assertEqual(self.scan()[1], "")
+
+    def test_denylist_values_in_a_reason_are_masked(self):
+        self.deny.write_text("nas\n")
+        out = self.scan("--show-allowed", "--denylist", str(self.deny))[1]
+        self.assertIn("and [redacted] sample", out)
+
+    def test_no_redact_prints_value_and_reason_in_full(self):
+        out = self.scan("--show-allowed", "--no-redact")[1]
+        self.assertIn("private-ip 10.0.0.5 entry 1: lab 10.0.0.5 and nas sample", out)
+
+    def test_a_leak_still_fails_and_is_not_listed_as_allowed(self):
+        self.write("src/a.py", "10.0.0.5\n")
+        code, out, _ = self.scan("--show-allowed")
+        self.assertEqual(code, 1)
+        self.assertNotIn("allowed: src/a.py", out)
+
+
 class ConfigErrorTests(AllowlistCase):
     def assertConfigError(self, content, expected):
         self.write(FILENAME, content)
