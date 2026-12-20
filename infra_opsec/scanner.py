@@ -31,13 +31,15 @@ class Finding:
 @dataclass
 class ScanResult:
     findings: list = field(default_factory=list)
+    allowed: int = 0
     files_scanned: int = 0
     skipped_binary: int = 0
     skipped_large: int = 0
 
 
-def scan_text(text, path, denylist=None):
-    findings = []
+def scan_text(text, path, denylist=None, allowlist=None):
+    """Return (findings, number of generic findings excepted by the allowlist)."""
+    findings, allowed = [], 0
     for lineno, line in enumerate(text.splitlines(), 1):
         matches = []
         if denylist:
@@ -48,11 +50,17 @@ def scan_text(text, path, denylist=None):
             if any(start < e and s < end for s, e in taken):
                 continue  # already reported (denylist wins over generic)
             taken.append((start, end))
+            # A denylisted value stays a finding even when only a generic
+            # detector caught it (their token boundaries differ).
+            denied = kind == "denylist" or (denylist and value.lower() in denylist.values)
+            if not denied and allowlist and allowlist.allows(path, line, value):
+                allowed += 1
+                continue
             findings.append(Finding(path, lineno, kind, value))
-    return findings
+    return findings, allowed
 
 
-def scan_tree(root, denylist=None, skip_paths=()):
+def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
     skip = {os.path.realpath(p) for p in skip_paths}
     result = ScanResult()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -74,5 +82,8 @@ def scan_tree(root, denylist=None, skip_paths=()):
                 continue
             result.files_scanned += 1
             rel = os.path.relpath(full, root)
-            result.findings += scan_text(data.decode("utf-8", errors="replace"), rel, denylist)
+            findings, allowed = scan_text(
+                data.decode("utf-8", errors="replace"), rel, denylist, allowlist)
+            result.findings += findings
+            result.allowed += allowed
     return result

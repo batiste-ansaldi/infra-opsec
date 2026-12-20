@@ -8,25 +8,26 @@ from infra_opsec.scanner import Finding, fingerprint, scan_text, scan_tree
 
 class ScanTextTests(unittest.TestCase):
     def test_generic_findings_carry_line_numbers(self):
-        found = scan_text("ok\nip 10.0.0.5\n/home/alice\n", "f.txt")
+        found = scan_text("ok\nip 10.0.0.5\n/home/alice\n", "f.txt")[0]
         self.assertEqual([(f.line, f.kind) for f in found],
                          [(2, "private-ip"), (3, "home-path")])
 
     def test_denylist_wins_over_generic_on_the_same_span(self):
-        found = scan_text("host1.lan", "f.txt", Denylist(["host1.lan"]))
+        found = scan_text("host1.lan", "f.txt", Denylist(["host1.lan"]))[0]
         self.assertEqual([f.kind for f in found], ["denylist"])
 
     def test_denylist_value_is_found(self):
-        found = scan_text("connect to db1.example.test", "f.txt", Denylist(["DB1.example.test"]))
+        deny = Denylist(["DB1.example.test"])
+        found = scan_text("connect to db1.example.test", "f.txt", deny)[0]
         self.assertEqual([(f.kind, f.value) for f in found], [("denylist", "db1.example.test")])
 
     def test_nas_vs_nasal(self):
         deny = Denylist(["nas"])
-        self.assertEqual(scan_text("nasal congestion", "f", deny), [])
-        self.assertEqual(len(scan_text("mount NAS", "f", deny)), 1)
+        self.assertEqual(scan_text("nasal congestion", "f", deny)[0], [])
+        self.assertEqual(len(scan_text("mount NAS", "f", deny)[0]), 1)
 
     def test_repr_does_not_leak_the_value(self):
-        finding = scan_text("10.0.0.5", "f.txt")[0]
+        finding = scan_text("10.0.0.5", "f.txt")[0][0]
         self.assertNotIn("10.0.0.5", repr(finding))
 
 

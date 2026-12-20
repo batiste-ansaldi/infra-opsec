@@ -5,6 +5,7 @@ import secrets
 import sys
 
 from . import gitguard
+from .allowlist import FILENAME as ALLOWLIST, AllowlistError, load_allowlist
 from .denylist import FORMATS, DenylistError, load_denylist
 from .scanner import scan_tree
 
@@ -31,6 +32,11 @@ def main(argv=None):
     if not os.path.isdir(args.path):
         print(f"error: not a directory: {args.path}", file=sys.stderr)
         return EXIT_ERROR
+    try:
+        allowlist = load_allowlist(args.path)
+    except AllowlistError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
 
     denylist, skip = None, []
     if args.denylist:
@@ -48,13 +54,19 @@ def main(argv=None):
     else:
         print("warning: no --denylist given; only the generic detectors run", file=sys.stderr)
 
-    result = scan_tree(args.path, denylist, skip)
+    result = scan_tree(args.path, denylist, skip, allowlist)
     salt = (args.fingerprint_salt or "").encode() or secrets.token_bytes(16)
     for finding in result.findings:
         print(finding.display(not args.no_redact, salt))
 
+    for entry in allowlist.stale():
+        shown = "" if not args.no_redact else f" ({entry.value})"
+        print(f"warning: {ALLOWLIST}: entry {entry.number}{shown} allowed nothing "
+              "(stale exception?)", file=sys.stderr)
+
     files = len({f.path for f in result.findings})
     print(f"{len(result.findings)} finding(s) in {files} file(s); "
+          f"{result.allowed} allowed by {ALLOWLIST}; "
           f"{result.files_scanned} file(s) scanned, {result.skipped_binary} binary and "
           f"{result.skipped_large} oversized skipped", file=sys.stderr)
     return EXIT_FINDINGS if result.findings else EXIT_CLEAN

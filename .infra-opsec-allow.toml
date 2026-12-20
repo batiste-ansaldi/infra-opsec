@@ -1,0 +1,47 @@
+# Exceptions to the generic detectors. This file is published with the
+# repository: never put a real value in it. Denylist values cannot be allowed.
+
+[[allow]]
+value = "10.0.0.0/24"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Approved RFC 1918 range for test literals (AGENTS.md)"
+
+[[allow]]
+value = "172.31.255.0/24"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Approved RFC 1918 range for test literals (AGENTS.md)"
+
+[[allow]]
+value = "192.168.255.0/24"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Approved RFC 1918 range for test literals (AGENTS.md)"
+
+[[allow]]
+value = "host1.lan"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Invented sample for the internal-domain detector"
+
+[[allow]]
+value = "printer.local"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Invented sample for the internal-domain detector"
+
+[[allow]]
+value = "api.corp.internal"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Invented sample for the internal-domain detector"
+
+[[allow]]
+value = "nas.home.arpa"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Invented sample for the internal-domain detector"
+
+[[allow]]
+value = "/home/alice"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Invented sample for the home-path detector"
+
+[[allow]]
+value = "/Users/bob"
+paths = ["tests/**", "AGENTS.md"]
+reason = "Invented sample for the home-path detector"
