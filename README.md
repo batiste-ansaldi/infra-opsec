@@ -6,11 +6,26 @@ complements secret scanners such as gitleaks. Requires Python 3.11 or later,
 standard library only.
 
     python3 -m infra_opsec scan PATH [--denylist FILE]
+    python3 -m infra_opsec scan PATH --tracked [--denylist FILE]
     python3 -m infra_opsec scan PATH --history [--all-refs] [--denylist FILE]
 
 Exit status: `0` clean, `1` findings, `2` configuration or usage error. Matched
 values are redacted unless you pass `--no-redact`. In paths and ref names, only the
 matching part is masked (`host_vars/[redacted].yml`).
+
+Every mode accepts `--format json`: see [docs/json-output.md](docs/json-output.md).
+
+## Tracked files
+
+`--tracked` reads the files listed by `git ls-files`, with their content as it is
+on disk. Untracked and ignored files are not read. PATH must be the repository
+root. It excludes `--history`.
+
+- A leak staged and then edited out on disk, but not committed, is **not seen**.
+- Submodules are not entered (counted, with a warning: scan each one). The target
+  of a symlink is scanned, because git publishes it.
+- Tracked files that are missing (sparse checkout included) or unreadable are
+  named in a warning and counted, **and do not fail the run**.
 
 ## File names
 

@@ -11,7 +11,7 @@ from .scanner import (MAX_FILE_BYTES, Finding, Grouped, ScanResult, add_name,
                       detect, excepting, is_binary)
 
 PUBLISHED = ("refs/heads/", "refs/tags/", "refs/remotes/", "refs/notes/")
-_GITLINK = b"160000"
+GITLINK = b"160000"
 _DELETED = b"000000"
 _SKIPPED_HEADERS = frozenset({"tree", "parent", "object", "type", "gpgsig", "gpgsig-sha256"})
 
@@ -20,7 +20,7 @@ class HistoryError(Exception):
     pass
 
 
-def _decode_name(raw):
+def decode_name(raw):
     return raw.decode("utf-8", errors="surrogateescape")
 
 
@@ -38,11 +38,11 @@ class Repo:
         except OSError:
             raise HistoryError("cannot run git") from None
         if proc.returncode not in ok:
-            raise HistoryError(f"git {args[0]} failed; the history cannot be read completely")
+            raise HistoryError(f"git {args[0]} failed; the repository cannot be read completely")
         return proc
 
-    def check(self):
-        """Refuse what cannot be scanned completely."""
+    def check_root(self, option):
+        """Require the root of a non-bare repository; return True if shallow."""
         proc = self.run("rev-parse", "--is-bare-repository", "--is-shallow-repository",
                         ok=(0, 128))
         if proc.returncode:
@@ -52,8 +52,12 @@ class Repo:
             raise HistoryError("bare repositories are not supported")
         top = self.run("rev-parse", "--show-toplevel").stdout.rstrip(b"\n")
         if os.path.realpath(os.fsdecode(top)) != os.path.realpath(self.root):
-            raise HistoryError("--history needs the repository root")
-        if shallow == b"true":
+            raise HistoryError(f"{option} needs the repository root")
+        return shallow == b"true"
+
+    def check(self):
+        """Refuse what cannot be scanned completely."""
+        if self.check_root("--history"):
             raise HistoryError("shallow clone: fetch the full history first")
         promisor = self.run("config", "--get-regexp",
                             r"^(remote\..*\.promisor|extensions\.partialclone)$", ok=(0, 1))
@@ -73,7 +77,7 @@ class Repo:
         refs, skipped = [], 0
         for line in proc.stdout.splitlines():
             oid, name = line.split(b" ", 1)
-            name = _decode_name(name)
+            name = decode_name(name)
             if all_refs or name.startswith(PUBLISHED):
                 refs.append((name, oid.decode()))
             else:
@@ -127,7 +131,7 @@ class Repo:
                 _, mode, _, blob, _ = token.split()
                 path = next(tokens)
                 if mode != _DELETED:
-                    yield commit, mode, blob.decode(), _decode_name(path)
+                    yield commit, mode, blob.decode(), decode_name(path)
 
     def tree(self, oid):
         """(mode, object id, path) for every entry below a tree."""
@@ -136,7 +140,7 @@ class Repo:
             if record:
                 meta, path = record.split(b"\t", 1)
                 mode, _, blob = meta.split()
-                yield mode, blob.decode(), _decode_name(path)
+                yield mode, blob.decode(), decode_name(path)
 
     def read(self, oids):
         """Yield the raw content of each object through one git process."""
@@ -218,7 +222,7 @@ def scan_history(root, denylist=None, allowlist=None, all_refs=False):
 
     def place(mode, blob, path, **where):
         names.setdefault(path, where)
-        if mode == _GITLINK:
+        if mode == GITLINK:
             gitlinks.add(path)
         else:
             places.setdefault((path, blob), where)

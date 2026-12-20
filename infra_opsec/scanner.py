@@ -1,7 +1,8 @@
-"""Matching and the working-tree scan. The history scan is in history.py."""
+"""Matching and the working-tree scan. See also tracked.py and history.py."""
 import hashlib
 import os
 import re
+import stat
 from dataclasses import dataclass, field, replace
 
 from .detectors import find_all, find_name_domains
@@ -16,7 +17,7 @@ def fingerprint(value, salt):
     """Short salted sha256 prefix: lets a reader tell findings apart without
     exposing the value. The salt stops a reader from brute-forcing private
     IPv4 addresses back out of the prefix."""
-    return hashlib.sha256(salt + value.lower().encode()).hexdigest()[:8]
+    return hashlib.sha256(salt + value.lower().encode("utf-8", "surrogatepass")).hexdigest()[:8]
 
 
 @dataclass(frozen=True)
@@ -64,10 +65,14 @@ class Allowed:
     entries: tuple  # the allowlist entries that except it
 
     def display(self, redact, salt, denylist=None, mask=str):
-        why = "; ".join(
-            f"entry {e.number}: {_reason(e, self.finding.value, redact, denylist)}"
-            for e in self.entries)
+        why = "; ".join(f"entry {number}: {reason}"
+                        for number, reason in self.reasons(redact, denylist))
         return f"allowed: {self.finding.display(redact, salt, mask)} {why}"
+
+    def reasons(self, redact, denylist=None):
+        """[(entry number, reason as it may be shown)]."""
+        return [(e.number, _reason(e, self.finding.value, redact, denylist))
+                for e in self.entries]
 
 
 def _reason(entry, value, redact, denylist):
@@ -100,11 +105,12 @@ class ScanResult:
     files_scanned: int = 0
     skipped_binary: int = 0
     skipped_large: int = 0
+    unread: list = field(default_factory=list)  # (path, "missing" or "unreadable")
+    submodules: int = 0
     # history scan only
     commits_scanned: int = 0
     tags_scanned: int = 0
     refs_skipped: int = 0
-    submodules: int = 0
 
 
 def _unique(matches, denylist):
@@ -199,6 +205,38 @@ def add_name(grouped, path, denylist, allowlist, **where):
                             type="filename", **where), entries)
 
 
+def scan_path(result, full, rel, denylist=None, allowlist=None, follow_link_text=False):
+    """Scan one file on disk. A link is never followed; with follow_link_text,
+    the target it names is scanned, since that is what git publishes."""
+    try:
+        info = os.lstat(full)
+        if stat.S_ISLNK(info.st_mode) and follow_link_text:
+            data = os.fsencode(os.readlink(full))
+        elif not stat.S_ISREG(info.st_mode):
+            result.unread.append((rel, "unreadable"))  # opening a FIFO would hang
+            return
+        elif info.st_size > MAX_FILE_BYTES:
+            result.skipped_large += 1
+            return
+        else:
+            with open(full, "rb") as fh:
+                data = fh.read()
+    except (FileNotFoundError, NotADirectoryError):
+        result.unread.append((rel, "missing"))
+        return
+    except OSError:
+        result.unread.append((rel, "unreadable"))
+        return
+    if is_binary(data):
+        result.skipped_binary += 1
+        return
+    result.files_scanned += 1
+    findings, allowed = scan_text(
+        data.decode("utf-8", errors="replace"), rel, denylist, allowlist)
+    result.findings += findings
+    result.allowed += allowed
+
+
 def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
     skip = {os.path.realpath(p) for p in skip_paths}
     result = ScanResult()
@@ -215,24 +253,8 @@ def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
                 continue
             rel = os.path.relpath(full, root)
             add_name(names, rel, denylist, allowlist)
-            if os.path.islink(full):
-                continue
-            try:
-                if os.path.getsize(full) > MAX_FILE_BYTES:
-                    result.skipped_large += 1
-                    continue
-                with open(full, "rb") as fh:
-                    data = fh.read()
-            except OSError:
-                continue
-            if is_binary(data):
-                result.skipped_binary += 1
-                continue
-            result.files_scanned += 1
-            findings, allowed = scan_text(
-                data.decode("utf-8", errors="replace"), rel, denylist, allowlist)
-            result.findings += findings
-            result.allowed += allowed
+            if not os.path.islink(full):
+                scan_path(result, full, rel, denylist, allowlist)
     names.into(result)
     return result
 
