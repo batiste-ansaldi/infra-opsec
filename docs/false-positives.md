@@ -1,13 +1,12 @@
 # Measuring false positives
 
 ## Result
-Measured by the maintainer on 2026-12-20 at commit `3a1bf7b`, on 5 public
-repositories (2271 files):
+Measured by the maintainer on 2026-12-20 on 5 public repositories (2271 files):
 
 | | Generic findings |
 |---|---|
-| Before the false-positive fixes | 337 |
-| At `3a1bf7b` | 297 |
+| Baseline, before the false-positive fixes (commit `2981871`) | 337 |
+| After them (commit `3a1bf7b`) | 297 |
 
 The node IP addresses published in one of these repositories were still detected.
 The repositories are not named here, because one of them holds real addresses.

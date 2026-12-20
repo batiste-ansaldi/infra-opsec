@@ -205,10 +205,10 @@ reason = "Public sample used in the manual"   # mandatory
 
 ## Measured false positives
 
-Measured by the maintainer on 2026-12-20 at commit `3a1bf7b`: 5 public
-repositories, 2271 files, `--tracked`, generic detectors only. The fixes for false
-positives took the findings from 337 to 297, and real node addresses in one of the
-repositories were still detected. Method: [docs/false-positives.md](docs/false-positives.md).
+Measured by the maintainer on 2026-12-20: 5 public repositories, 2271 files,
+`--tracked`, generic detectors only. The fixes for false positives took the findings
+from 337 (baseline, commit `2981871`) to 297 (commit `3a1bf7b`), and real node
+addresses in one of the repositories were still detected. Method: [docs/false-positives.md](docs/false-positives.md).
 
 ## Examples
 
@@ -226,7 +226,9 @@ Design decisions: [docs/decisions/](docs/decisions/).
 
 Design, review, tests, counter-tests and measurements are done by the maintainer.
 The code is written with an AI coding agent under the rules in
-[AGENTS.md](AGENTS.md). Every change is merged through a reviewed pull request.
+[AGENTS.md](AGENTS.md). Since the initial skeleton commit, every change has been
+merged through a reviewed pull request on the maintainer's private forge; this public
+repository is a mirror and shows the commits, not the pull requests.
 
 ## Licence
 
