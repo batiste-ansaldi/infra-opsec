@@ -79,7 +79,8 @@ def main(argv=None):
             # Guard first: a tracked denylist is refused before it is even read.
             gitguard.assert_not_tracked(args.denylist, args.path)
             denylist = load_denylist(args.denylist, args.denylist_format)
-        except (gitguard.TrackedDenylistError, DenylistError) as exc:
+        except (gitguard.TrackedDenylistError, gitguard.UnverifiableDenylistError,
+                DenylistError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return EXIT_ERROR
         skip.append(args.denylist)

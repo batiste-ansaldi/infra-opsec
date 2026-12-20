@@ -70,7 +70,8 @@ mode are below.
 
 The generic detectors cannot know your public host names or addresses. A denylist
 can. **Keep it outside every repository**: the tool refuses a denylist that git
-tracks, and warns if it sits unignored inside a repository.
+tracks, and warns if it sits unignored inside a repository. If the denylist is
+inside a repository and git cannot answer, the run exits `2`.
 
     infra-opsec scan PATH --denylist FILE [--denylist-format FORMAT]
 

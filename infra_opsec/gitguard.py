@@ -8,6 +8,10 @@ class TrackedDenylistError(Exception):
     pass
 
 
+class UnverifiableDenylistError(Exception):
+    pass
+
+
 # Variables that would point git at another repository than the one asked for
 # (git sets several of them when it runs a hook).
 _REDIRECTS = (
@@ -30,15 +34,44 @@ def _git(cwd, *args):
             ["git", "-C", str(cwd), *args],
             capture_output=True, text=True, timeout=30, check=False, env=git_env(),
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
+
+
+def _may_be_in_repo(directory):
+    """False only if no directory from here up holds a .git entry (git not needed)."""
+    real = Path(os.path.realpath(directory))
+    for parent in (real, *real.parents):
+        try:
+            os.lstat(parent / ".git")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            pass  # cannot look: assume there is one
+        return True
+    return False
+
+
+def _unverifiable():
+    return UnverifiableDenylistError(
+        "cannot verify that the denylist is not tracked by git. Check that git runs "
+        "in that repository, or move the denylist outside any git repository."
+    )
 
 
 def _locate(denylist_path, base):
     """Return (toplevel, relative path) if denylist_path lies in base's git repo."""
     r = _git(base, "rev-parse", "--show-toplevel")
     if r is None or r.returncode != 0:
-        return None
+        # A failure means "no repository" only where the disk shows none.
+        if not (_may_be_in_repo(Path(os.path.realpath(denylist_path)).parent)
+                and _may_be_in_repo(base)):
+            return None
+        # Inside .git (or a bare repository) there is no work tree to track it.
+        r = _git(base, "rev-parse", "--is-inside-git-dir")
+        if r is not None and r.returncode == 0 and r.stdout.strip() == "true":
+            return None
+        raise _unverifiable()
     top = Path(os.path.realpath(r.stdout.strip()))
     try:
         return top, Path(os.path.realpath(denylist_path)).relative_to(top)
@@ -52,14 +85,17 @@ def _bases(denylist_path, scan_root):
 
 
 def assert_not_tracked(denylist_path, scan_root):
-    """Raise TrackedDenylistError if git tracks the denylist file."""
+    """Raise if git tracks the denylist file, or if that cannot be checked."""
     for base in _bases(denylist_path, scan_root):
         found = _locate(denylist_path, base)
         if not found:
             continue
         top, rel = found
         r = _git(top, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", rel.as_posix())
-        if r is not None and r.returncode == 0:
+        if r is None or r.returncode not in (0, 1):  # 1: not tracked
+            if _may_be_in_repo(Path(os.path.realpath(denylist_path)).parent):
+                raise _unverifiable()
+        elif r.returncode == 0:
             raise TrackedDenylistError(
                 f"refusing to run: the denylist {denylist_path} is tracked by git. "
                 "Move it outside the repository and run `git rm --cached` on it."
@@ -69,7 +105,10 @@ def assert_not_tracked(denylist_path, scan_root):
 def is_exposed(denylist_path, scan_root):
     """True if the denylist sits inside a repo and is not ignored by git."""
     for base in _bases(denylist_path, scan_root):
-        found = _locate(denylist_path, base)
+        try:
+            found = _locate(denylist_path, base)
+        except UnverifiableDenylistError:
+            continue  # only a warning depends on this; assert_not_tracked refuses
         if found:
             top, rel = found
             r = _git(top, "check-ignore", "-q", "--", rel.as_posix())
