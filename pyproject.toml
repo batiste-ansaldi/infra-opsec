@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]  # build time only: docs/decisions/0001-stdlib-only.md
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "infra-opsec"
+dynamic = ["version"]
+description = "Find infrastructure leaks in a git repository before it is published"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Batiste Ansaldi" }]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/batiste-ansaldi/infra-opsec"
+
+[project.scripts]
+infra-opsec = "infra_opsec.cli:main"
+
+[tool.setuptools]
+packages = ["infra_opsec"]
+
+[tool.setuptools.dynamic]
+version = { attr = "infra_opsec.__version__" }

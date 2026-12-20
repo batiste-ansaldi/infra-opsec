@@ -17,7 +17,8 @@ EXIT_CLEAN, EXIT_FINDINGS, EXIT_ERROR = 0, 1, 2
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="infra_opsec")
+    installed = os.path.basename(sys.argv[0]) == "infra-opsec"
+    parser = argparse.ArgumentParser(prog="infra-opsec" if installed else "infra_opsec")
     sub = parser.add_subparsers(dest="command", required=True)
     scan = sub.add_parser("scan", help="scan for infrastructure leaks")
     scan.add_argument("path", help="directory to scan")

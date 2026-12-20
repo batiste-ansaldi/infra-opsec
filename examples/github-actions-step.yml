@@ -1,0 +1,19 @@
+# Steps to copy into a job of your own workflow (Linux runner).
+# Replace REPLACE_WITH_A_COMMIT_SHA with the infra-opsec commit you reviewed.
+#
+# No denylist is given here, so only the generic detectors run. The allowlist is
+# read from the scanned repository: review every change to .infra-opsec-allow.toml.
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    with:
+      fetch-depth: 0  # --history refuses a shallow clone
+      persist-credentials: false
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    with:
+      python-version: "3.13"
+  - name: Scan for infrastructure leaks
+    env:
+      INFRA_OPSEC_REF: REPLACE_WITH_A_COMMIT_SHA
+    run: |
+      python -m pip install "git+https://github.com/batiste-ansaldi/infra-opsec@${INFRA_OPSEC_REF}"
+      infra-opsec scan . --history

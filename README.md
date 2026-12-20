@@ -1,20 +1,96 @@
 # infra-opsec
 
-Detects infrastructure leaks (private IPs, internal domains, personal paths and
-your own denylisted values) in a directory before it is published. It
-complements secret scanners such as gitleaks. Requires Python 3.11 or later,
-standard library only.
+Finds infrastructure leaks in a git repository **before it is published**: private
+IP addresses, internal domains, personal paths, and the values you list in a
+denylist.
 
-    python3 -m infra_opsec scan PATH [--denylist FILE]
-    python3 -m infra_opsec scan PATH --tracked [--denylist FILE]
-    python3 -m infra_opsec scan PATH --history [--all-refs] [--denylist FILE]
+Secret scanners such as gitleaks look for credentials. They are not meant to tell
+that a repository describes your network: host names, addresses, inventory files,
+home directories. infra-opsec complements them; it does not replace them.
 
-Exit status: `0` clean, `1` findings, `2` configuration or usage error, or a
-scan that could not read everything. Matched
-values are redacted unless you pass `--no-redact`. In paths and ref names, only the
-matching part is masked (`host_vars/[redacted].yml`).
+Python 3.11 or later, standard library only, plus `git`.
+
+## Install
+
+    pipx install git+https://github.com/batiste-ansaldi/infra-opsec
+
+Or without installing anything, from a clone:
+
+    git clone https://github.com/batiste-ansaldi/infra-opsec
+    cd infra-opsec
+    python3 -m infra_opsec scan /path/to/repository
+
+The package is installed from git; this project does not publish it on PyPI.
+
+## Quick start
+
+    infra-opsec scan PATH                  # generic detectors, files on disk
+    infra-opsec scan PATH --history        # everything that was ever committed
+    infra-opsec scan PATH --history --denylist ~/private/denylist.txt
+
+Matched values are redacted unless you pass `--no-redact`. In paths and ref names,
+only the matching part is masked (`host_vars/[redacted].yml`).
+
+## 30-second demo
+
+A leak is committed, then removed. The files look clean; the history is not. All
+values are invented, and everything happens in a temporary directory.
+
+<!-- demo -->
+```sh
+demo=$(mktemp -d)
+printf '%s\n' 192.0.2.10 db01.example.test > "$demo/denylist.txt"  # outside the repository
+git init -q "$demo/repo" && cd "$demo/repo"
+save() { git add -A && git -c user.name=Demo -c user.email=demo@example.com commit -qm "$1"; }
+
+printf 'host: db01.example.test\naddress: 192.0.2.10\n' > inventory.yml
+save "add inventory"
+rm inventory.yml
+save "remove inventory"
+
+infra-opsec scan . --denylist ../denylist.txt; echo "exit $?"            # clean
+infra-opsec scan . --history --denylist ../denylist.txt; echo "exit $?"  # found
+```
+
+The addresses reserved for documentation, such as `192.0.2.10`, are not private,
+so only the denylist reports them here.
+
+## The three modes
+
+| Command | Reads | Typical use |
+|---|---|---|
+| `scan PATH` | every file under PATH, untracked and ignored ones included | before copying or archiving a directory |
+| `scan PATH --tracked` | the files git tracks, as they are on disk | checking what the next commits are made of |
+| `scan PATH --history` | commits, tags, ref names and every version of every file | before publishing or pushing |
+
+`--history --all-refs` adds the stash and every other ref. The details of each
+mode are below.
+
+## Denylist
+
+The generic detectors cannot know your public host names or addresses. A denylist
+can. **Keep it outside every repository**: the tool refuses a denylist that git
+tracks, and warns if it sits unignored inside a repository.
+
+    infra-opsec scan PATH --denylist FILE [--denylist-format FORMAT]
+
+`FORMAT` is `auto` (default), `text` (one value per line, `#` comments), `hosts`
+(a hosts file), or an Ansible inventory: `ini`, `yaml` or `json` (the output of
+`ansible-inventory --list`). Values are matched as whole words, whatever the case.
+
+## JSON output
 
 Every mode accepts `--format json`: see [docs/json-output.md](docs/json-output.md).
+
+## Exit codes
+
+| Status | Meaning |
+|---|---|
+| `0` | clean |
+| `1` | findings |
+| `2` | configuration or usage error, or a scan that could not read everything |
+
+Treat every non-zero status as a failure: an unexpected crash exits `1`.
 
 ## What is not reported
 
@@ -110,7 +186,13 @@ reason = "Public sample used in the manual"   # mandatory
   Its own `value = ...` lines are not reported (they are counted as allowed).
   Anything else in it, comments and reasons included, is scanned as usual.
 
-### Known limits
+## Known limits
+
+- A clean run is not a proof: the generic detectors cover private IPv4 ranges,
+  a few internal domain suffixes and home directory paths. Public addresses,
+  public domains and IPv6 need a denylist.
+- A version string that looks like a private address is reported.
+- Binary files and files over 2 MiB are not scanned, and do not fail the run.
 
 - A real host name ending in `.local` and written immediately before `(` is no
   longer reported by the generic detector. A denylist still catches it.
@@ -120,3 +202,42 @@ reason = "Public sample used in the manual"   # mandatory
   subdirectory ignores it, so more findings are reported.
 - An allowlist that is not committed yet is honoured all the same.
 - Python 3.11 or later is required (the file is read with `tomllib`).
+
+## Measured false positives
+
+Measured by the maintainer on 2026-12-20 at commit `3a1bf7b`: 5 public
+repositories, 2271 files, `--tracked`, generic detectors only. The fixes for false
+positives took the findings from 337 to 297, and real node addresses in one of the
+repositories were still detected. Method: [docs/false-positives.md](docs/false-positives.md).
+
+## Examples
+
+- [examples/pre-push](examples/pre-push): git hook that refuses a push with a leak.
+- [examples/github-actions-step.yml](examples/github-actions-step.yml): steps for
+  your own workflow.
+
+## Development
+
+    sh scripts/ci.sh      # tests, then the self-audit of the tree and the history
+
+Design decisions: [docs/decisions/](docs/decisions/).
+
+## How this project is built
+
+Design, review, tests, counter-tests and measurements are done by the maintainer.
+The code is written with an AI coding agent under the rules in
+[AGENTS.md](AGENTS.md). Every change is merged through a reviewed pull request.
+
+## Licence
+
+MIT: see [LICENSE](LICENSE).
+
+## En bref (français)
+
+infra-opsec repère les fuites d'infrastructure (adresses IP privées, domaines
+internes, chemins personnels, valeurs de votre liste d'exclusion) dans un dépôt
+git et tout son historique, avant sa publication. Il complète les détecteurs de
+secrets comme gitleaks. Trois modes : fichiers sur disque, fichiers suivis par git
+(`--tracked`), historique (`--history`). Codes de sortie : `0` rien trouvé, `1`
+fuites détectées, `2` erreur ou analyse incomplète. Python 3.11 ou plus,
+bibliothèque standard uniquement. La liste d'exclusion reste hors du dépôt.

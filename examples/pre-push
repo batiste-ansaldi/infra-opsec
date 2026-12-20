@@ -1,0 +1,16 @@
+#!/bin/sh
+# git pre-push hook: refuse the push if the repository holds an infrastructure leak.
+# Install:  cp examples/pre-push /path/to/repo/.git/hooks/pre-push
+#           chmod +x /path/to/repo/.git/hooks/pre-push
+# Set INFRA_OPSEC_DENYLIST to a denylist file kept outside any repository.
+#
+# It scans HEAD, branches, tags, remote-tracking refs and notes, not only what is
+# being pushed. Before "git push --mirror", or before pushing any other ref, run
+# the scan with --all-refs.
+# Any non-zero status blocks the push, including a missing infra-opsec command.
+set -eu
+root=$(git rev-parse --show-toplevel)
+if [ -n "${INFRA_OPSEC_DENYLIST:-}" ]; then
+    exec infra-opsec scan "$root" --history --denylist "$INFRA_OPSEC_DENYLIST"
+fi
+exec infra-opsec scan "$root" --history
