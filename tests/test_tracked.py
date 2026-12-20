@@ -54,31 +54,6 @@ class TrackedTests(TrackedCase):
         self.write("README.md")
         self.assertEqual(self.scan()[0], 1)
 
-    def test_missing_file_is_reported_and_its_name_still_scanned(self):
-        commit(self.repo, {"gone.txt": "ok\n", "keys/10.0.0.5.pub": "ok\n"})
-        (self.repo / "gone.txt").unlink()
-        (self.repo / "keys/10.0.0.5.pub").unlink()
-        code, out, err = self.scan()
-        self.assertEqual(code, 1)
-        self.assertIn("keys/[redacted].pub: private-ip", out)
-        self.assertIn("gone.txt: tracked file is missing", err)
-        self.assertIn("keys/[redacted].pub: tracked file is missing", err)
-        self.assertNotIn("10.0.0.5", out + err)
-
-    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
-    def test_unreadable_file_is_reported(self):
-        path = self.write("README.md")
-        path.chmod(0)
-        self.addCleanup(path.chmod, 0o600)
-        code, _, err = self.scan()
-        self.assertEqual(code, 0, err)
-        self.assertIn("README.md: tracked file is unreadable", err)
-
-    def test_fifo_in_place_of_a_file_is_not_opened(self):
-        (self.repo / "README.md").unlink()
-        os.mkfifo(self.repo / "README.md")
-        self.assertIn("README.md: tracked file is unreadable", self.scan()[2])
-
     def test_symlink_target_is_scanned_and_not_followed(self):
         os.symlink("/home/alice/notes", self.repo / "link")
         git(self.repo, "add", "link")
@@ -95,7 +70,7 @@ class TrackedTests(TrackedCase):
         (self.repo / "dir").rmdir()
         os.symlink(outside, self.repo / "dir")
         code, out, err = self.scan()
-        self.assertEqual((code, out), (0, ""), err)
+        self.assertEqual((code, out), (2, ""), err)
         self.assertIn("dir/a.txt: tracked file is missing", err)
 
     def test_submodule_is_not_entered(self):
@@ -153,9 +128,70 @@ class TrackedTests(TrackedCase):
         self.assertIn("not allowed with", err.getvalue())
 
 
-class TreeUnreadTests(TrackedCase):
-    def test_tree_scan_reports_what_it_cannot_read(self):
+@unittest.skipIf(os.geteuid() == 0, "root reads everything")
+class UnreadTests(TrackedCase):
+    """A file that cannot be read never gives exit 0 without --allow-missing."""
+
+    def lock(self, rel):
+        path = self.repo / rel
+        mode = path.stat().st_mode
+        path.chmod(0)
+        self.addCleanup(path.chmod, mode)
+
+    def check(self, message, *mode):
+        code, out, err = run("scan", str(self.repo), *mode)
+        self.assertEqual((code, out), (2, ""), err)
+        self.assertIn(message, err)
+        self.assertIn("cannot confirm the repository is clean", err)
+        code, out, err = run("scan", str(self.repo), *mode, "--allow-missing")
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertIn(f"warning: {message}", err)
+
+    def test_missing_tracked_file(self):
+        (self.repo / "README.md").unlink()
+        self.check("README.md: tracked file is missing", "--tracked")
+
+    def test_unreadable_tracked_file(self):
+        self.lock("README.md")
+        self.check("README.md: tracked file is unreadable", "--tracked")
+
+    def test_fifo_in_place_of_a_tracked_file_is_not_opened(self):
+        (self.repo / "README.md").unlink()
+        os.mkfifo(self.repo / "README.md")
+        self.check("README.md: tracked file is unreadable", "--tracked")
+
+    def test_sparse_checkout(self):
+        commit(self.repo, {"a/x.txt": "ok\n", "b/y.txt": "ok\n"})
+        git(self.repo, "sparse-checkout", "set", "a")
+        self.check("b/y.txt: tracked file is missing", "--tracked")
+
+    def test_unreadable_file_in_tree_scan(self):
+        self.lock("README.md")
+        self.check("README.md: file is unreadable")
+
+    def test_unreadable_directory_in_tree_scan(self):
+        self.write("closed/a.txt")
+        self.lock("closed")
+        self.check("closed: directory is unreadable")
+
+    def test_fifo_in_tree_scan(self):
         os.mkfifo(self.repo / "pipe")
-        code, _, err = run("scan", str(self.repo))
-        self.assertEqual(code, 0, err)
-        self.assertIn("pipe: file is unreadable", err)
+        self.check("pipe: file is unreadable")
+
+    def test_findings_do_not_turn_it_into_exit_1(self):
+        commit(self.repo, {"keys/10.0.0.5.pub": "ok\n"})
+        (self.repo / "keys/10.0.0.5.pub").unlink()
+        code, out, err = self.scan()
+        self.assertEqual(code, 2)
+        self.assertIn("keys/[redacted].pub: private-ip", out)
+        self.assertIn("keys/[redacted].pub: tracked file is missing", err)
+        self.assertNotIn("10.0.0.5", out + err)
+        code, out, err = self.scan("--format", "json")
+        self.assertEqual((code, out), (2, ""), err)
+        self.assertIn("1 finding(s)", err)
+        self.assertEqual(self.scan("--allow-missing")[0], 1)
+
+    def test_allow_missing_does_not_apply_to_history(self):
+        code, out, err = run("scan", str(self.repo), "--history", "--allow-missing")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--allow-missing", err)

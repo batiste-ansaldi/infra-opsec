@@ -105,7 +105,8 @@ class ScanResult:
     files_scanned: int = 0
     skipped_binary: int = 0
     skipped_large: int = 0
-    unread: list = field(default_factory=list)  # (path, "missing" or "unreadable")
+    # What could not be read: (path, "file" or "directory", "missing" or "unreadable")
+    unread: list = field(default_factory=list)
     submodules: int = 0
     # history scan only
     commits_scanned: int = 0
@@ -213,7 +214,7 @@ def scan_path(result, full, rel, denylist=None, allowlist=None, follow_link_text
         if stat.S_ISLNK(info.st_mode) and follow_link_text:
             data = os.fsencode(os.readlink(full))
         elif not stat.S_ISREG(info.st_mode):
-            result.unread.append((rel, "unreadable"))  # opening a FIFO would hang
+            result.unread.append((rel, "file", "unreadable"))  # opening a FIFO would hang
             return
         elif info.st_size > MAX_FILE_BYTES:
             result.skipped_large += 1
@@ -222,10 +223,10 @@ def scan_path(result, full, rel, denylist=None, allowlist=None, follow_link_text
             with open(full, "rb") as fh:
                 data = fh.read()
     except (FileNotFoundError, NotADirectoryError):
-        result.unread.append((rel, "missing"))
+        result.unread.append((rel, "file", "missing"))
         return
     except OSError:
-        result.unread.append((rel, "unreadable"))
+        result.unread.append((rel, "file", "unreadable"))
         return
     if is_binary(data):
         result.skipped_binary += 1
@@ -241,7 +242,12 @@ def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
     skip = {os.path.realpath(p) for p in skip_paths}
     result = ScanResult()
     names = Grouped()
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+    def unlisted(error):  # os.walk would otherwise skip the directory silently
+        result.unread.append(
+            (os.path.relpath(error.filename, root), "directory", "unreadable"))
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unlisted, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_NAMES)
         # A link to a directory is not walked, but its name gets published.
         links = [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]

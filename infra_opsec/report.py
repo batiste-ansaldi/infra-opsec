@@ -56,5 +56,8 @@ def json_report(result, mode, redact, salt, mask, denylist, show_allowed, warnin
             "skipped_binary": result.skipped_binary,
             "skipped_large": result.skipped_large,
             "skipped_other": len(result.unread),
+            "tags_scanned": result.tags_scanned,
+            "refs_skipped": result.refs_skipped,
+            "submodules_skipped": result.submodules,
         },
     }, indent=2)

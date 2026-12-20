@@ -36,7 +36,7 @@ def scan_tracked(root, denylist=None, skip_paths=(), allowlist=None):
         parent = os.path.dirname(rel)
         if os.path.realpath(os.path.join(root, parent)) != os.path.normpath(
                 os.path.join(real_root, parent)):
-            result.unread.append((rel, "missing"))
+            result.unread.append((rel, "file", "missing"))
             continue
         scan_path(result, full, rel, denylist, allowlist, follow_link_text=True)
     names.into(result)

@@ -14,7 +14,8 @@ ITEM = {"detector", "fingerprint", "value", "location"}
 LOCATION = {"type", "path", "line", "field", "commit", "blob", "object", "ref",
             "occurrences"}
 SUMMARY = {"findings", "allowed", "files_scanned", "blobs_scanned", "commits_scanned",
-           "skipped_binary", "skipped_large", "skipped_other"}
+           "skipped_binary", "skipped_large", "skipped_other", "tags_scanned",
+           "refs_skipped", "submodules_skipped"}
 MODES = {"tree": (), "tracked": ("--tracked",), "history": ("--history",)}
 VALUES = ("10.0.0.5", "db1.example.test", "/home/alice", "host1.lan", "192.168.255.7")
 
@@ -123,9 +124,22 @@ class JsonTests(JsonCase):
         self.assertEqual((summary["files_scanned"], summary["commits_scanned"]), (0, 1))
         self.assertGreater(summary["blobs_scanned"], 0)
 
+    def test_tag_ref_and_submodule_counts(self):
+        git(self.repo, "tag", "-a", "v1", "-m", "release")
+        git(self.repo, "update-ref", "refs/other/x", "HEAD")
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{self.sha},vendor")
+        git(self.repo, "commit", "-q", "-m", "submodule")
+        (self.repo / "vendor").mkdir()
+        summary = self.scan("history")[0]["summary"]
+        self.assertEqual((summary["tags_scanned"], summary["refs_skipped"],
+                          summary["submodules_skipped"]), (1, 1, 1))
+        summary = self.scan("tracked")[0]["summary"]
+        self.assertEqual((summary["tags_scanned"], summary["refs_skipped"],
+                          summary["submodules_skipped"]), (0, 0, 1))
+
     def test_warnings_and_skipped_other(self):
         (self.repo / "sample.txt").unlink()
-        doc, _, err = self.scan("tracked")
+        doc, _, err = self.scan("tracked", "--allow-missing")
         self.assertEqual(doc["summary"]["skipped_other"], 1)
         self.assertIn("sample.txt: tracked file is missing", doc["warnings"])
         self.assertTrue(any("allowed nothing" in w for w in doc["warnings"]))

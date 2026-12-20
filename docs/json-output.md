@@ -7,8 +7,9 @@ The default is `--format text`.
 
 Standard output holds exactly one JSON document. Warnings and the summary line
 also go to standard error. Exit status is the same as with text output: `0`
-clean, `1` findings, `2` error. **On exit `2`, standard output is empty** and the
-error is on standard error, so check the status before parsing.
+clean, `1` findings, `2` error or incomplete scan. **On exit `2`, standard output
+is empty** and the error is on standard error, so check the status before
+parsing. A missing or unreadable file gives exit `2` unless `--allow-missing`.
 
 ## Document
 
@@ -43,7 +44,8 @@ Every key below is always present; a location key that does not apply is `null`.
   "summary": {
     "findings": 1, "allowed": 0, "files_scanned": 0, "blobs_scanned": 1,
     "commits_scanned": 1, "skipped_binary": 0, "skipped_large": 0,
-    "skipped_other": 0
+    "skipped_other": 0, "tags_scanned": 0, "refs_skipped": 0,
+    "submodules_skipped": 0
   }
 }
 ```
@@ -83,7 +85,13 @@ reason are masked unless `--no-redact`.
 
 `files_scanned` counts files read in the tree and tracked modes, `blobs_scanned`
 unique blobs in history; the other one is `0`, as is `commits_scanned` outside
-history. `skipped_other` counts files that are missing or unreadable.
+history. `skipped_other` counts files and directories that are missing or
+unreadable; it is above `0` only with `--allow-missing`.
+
+`tags_scanned` counts annotated tags and `refs_skipped` the refs left out
+without `--all-refs`; both are `0` outside history. `submodules_skipped` counts
+submodule paths that were not entered, in the tracked and history modes (the tree
+scan reads whatever is on disk, submodules included).
 
 ## Versioning
 

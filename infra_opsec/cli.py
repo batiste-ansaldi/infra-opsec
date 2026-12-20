@@ -28,6 +28,8 @@ def build_parser():
                       help="scan commits, tags and file history instead of the working tree")
     scan.add_argument("--all-refs", action="store_true",
                       help="with --history, include the stash and every other ref")
+    scan.add_argument("--allow-missing", action="store_true",
+                      help="only warn about missing or unreadable files (default: exit 2)")
     scan.add_argument("--format", choices=("text", "json"), default="text")
     scan.add_argument("--denylist", help="denylist file (keep it outside the repository)")
     scan.add_argument("--denylist-format", choices=FORMATS, default="auto")
@@ -45,6 +47,9 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.all_refs and not args.history:
         print("error: --all-refs needs --history", file=sys.stderr)
+        return EXIT_ERROR
+    if args.allow_missing and args.history:
+        print("error: --allow-missing does not apply to --history", file=sys.stderr)
         return EXIT_ERROR
     if not os.path.isdir(args.path):
         print(f"error: not a directory: {args.path}", file=sys.stderr)
@@ -105,9 +110,11 @@ def main(argv=None):
             for allowed in result.allowed:
                 print(allowed.display(redact, salt, denylist, mask))
 
-    what = "tracked file" if args.tracked else "file"
-    for path, why in result.unread:
-        warn(f"{mask(path)}: {what} is {why}")
+    for path, noun, why in result.unread:
+        if args.tracked:
+            noun = f"tracked {noun}"
+        warn(f"{mask(path)}: {noun} is {why}")
+    incomplete = bool(result.unread) and not args.allow_missing
     for entry in allowlist.stale():
         shown = "" if redact else f" ({entry.value})"
         warn(f"{ALLOWLIST}: entry {entry.number}{shown} allowed nothing (stale exception?)")
@@ -116,7 +123,7 @@ def main(argv=None):
     if result.submodules:
         warn(f"{result.submodules} submodule path(s) not entered; scan each submodule")
 
-    if args.format == "json":
+    if args.format == "json" and not incomplete:
         print(json_report(result, mode, redact, salt, mask, denylist,
                           args.show_allowed, warnings))
 
@@ -131,4 +138,9 @@ def main(argv=None):
         files = len({f.path for f in result.findings})
         print(f"{len(result.findings)} finding(s) in {files} file(s); {counts}"
               f"{result.files_scanned} file(s) scanned, {skipped}", file=sys.stderr)
+    if incomplete:
+        print(f"error: {len(result.unread)} path(s) could not be read; cannot confirm the "
+              "repository is clean (--allow-missing downgrades this to a warning)",
+              file=sys.stderr)
+        return EXIT_ERROR
     return EXIT_FINDINGS if result.findings else EXIT_CLEAN

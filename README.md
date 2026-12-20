@@ -9,7 +9,8 @@ standard library only.
     python3 -m infra_opsec scan PATH --tracked [--denylist FILE]
     python3 -m infra_opsec scan PATH --history [--all-refs] [--denylist FILE]
 
-Exit status: `0` clean, `1` findings, `2` configuration or usage error. Matched
+Exit status: `0` clean, `1` findings, `2` configuration or usage error, or a
+scan that could not read everything. Matched
 values are redacted unless you pass `--no-redact`. In paths and ref names, only the
 matching part is masked (`host_vars/[redacted].yml`).
 
@@ -24,8 +25,17 @@ root. It excludes `--history`.
 - A leak staged and then edited out on disk, but not committed, is **not seen**.
 - Submodules are not entered (counted, with a warning: scan each one). The target
   of a symlink is scanned, because git publishes it.
-- Tracked files that are missing (sparse checkout included) or unreadable are
-  named in a warning and counted, **and do not fail the run**.
+
+## Missing and unreadable files
+
+A tracked file that is missing or unreadable, or a file or directory that the
+tree scan cannot read, is named and the run exits `2`: it cannot confirm that
+the repository is clean. This holds even if there are findings (text output still
+lists them; JSON output is empty, as for every exit `2`).
+
+`--allow-missing` turns this into a warning, for sparse checkouts and other
+expected gaps. The files concerned are **not scanned**; the exit status then
+reflects the rest. It does not apply to `--history`.
 
 ## File names
 
