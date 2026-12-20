@@ -6,9 +6,45 @@ complements secret scanners such as gitleaks. Requires Python 3.11 or later,
 standard library only.
 
     python3 -m infra_opsec scan PATH [--denylist FILE]
+    python3 -m infra_opsec scan PATH --history [--all-refs] [--denylist FILE]
 
 Exit status: `0` clean, `1` findings, `2` configuration or usage error. Matched
-values are redacted unless you pass `--no-redact`. Git history is not scanned yet.
+values are redacted unless you pass `--no-redact`. In paths and ref names, only the
+matching part is masked (`host_vars/[redacted].yml`).
+
+## File names
+
+File and directory names are scanned with the same detectors, denylist and
+allowlist. An internal domain followed by a common extension
+(`host_vars/<host>.yml`) is found; after an extension that is not in the list in
+`detectors.py`, only a denylist catches it. Conventional `.local` override files
+(settings, config, docker-compose...) are not reported.
+
+## History
+
+`--history` scans what has been committed, not the working tree. PATH must be the
+repository root.
+
+- **Refs:** branches, `HEAD`, tags, remote-tracking refs and notes. `--all-refs`
+  adds the stash (latest entry only) and every other ref; use it before a
+  `git push --mirror`.
+- **Content:** every reachable blob (read once), file names, commit and tag
+  messages, author, committer and tagger names and emails, ref names.
+- **Report:** one finding per path, detector and value, at the commit that
+  introduced it, with the number of versions holding it.
+- **Refused (exit `2`):** not a repository, bare, shallow or partial clone, grafts,
+  broken ref, missing object. Replace refs are ignored.
+- **Allowlist:** the one in the working tree applies to old paths too. Commit, tag
+  and ref names have no path, so only entries without `paths` apply to them. A
+  denylist file committed in the past is reported.
+
+**Not scanned:** submodule contents, Git LFS contents, the inside of archives,
+refs you have not fetched (pull or merge requests), reflogs and unreachable
+objects. Blobs over 2 MiB and binary blobs (UTF-16 included) are counted but
+**do not fail the run**. Copying `.git` itself publishes more than this covers.
+
+**Large repositories:** one process, no cache: every run rescans everything, and
+memory grows with the number of objects and findings.
 
 ## Allowlist
 

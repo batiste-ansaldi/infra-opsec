@@ -8,11 +8,27 @@ class TrackedDenylistError(Exception):
     pass
 
 
+# Variables that would point git at another repository than the one asked for
+# (git sets several of them when it runs a hook).
+_REDIRECTS = (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+    "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE",
+)
+
+
+def git_env():
+    env = {k: v for k, v in os.environ.items() if k not in _REDIRECTS}
+    # Read the objects a push would send, never fetch, keep messages in English.
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", LC_ALL="C")
+    return env
+
+
 def _git(cwd, *args):
     try:
         return subprocess.run(
             ["git", "-C", str(cwd), *args],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, timeout=30, check=False, env=git_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

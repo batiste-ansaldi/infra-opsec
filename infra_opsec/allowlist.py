@@ -73,7 +73,9 @@ class Entry:
             return False
 
     def matches_path(self, path):
-        return self.paths is None or any(p.fullmatch(path) for p in self.paths)
+        # No path (commit, tag or ref name): only repository-wide entries apply.
+        return self.paths is None or (
+            path is not None and any(p.fullmatch(path) for p in self.paths))
 
     def declares(self, value):
         """True if value is what this entry's own 'value' line spells out."""

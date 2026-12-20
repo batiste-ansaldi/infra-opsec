@@ -1,10 +1,10 @@
-"""Working-tree scan. Git history is out of scope here (see I2)."""
+"""Matching and the working-tree scan. The history scan is in history.py."""
 import hashlib
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from .detectors import find_all
+from .detectors import find_all, find_name_domains
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
 # Git's own data: a directory in a normal clone, a "gitdir:" pointer file in a
@@ -21,14 +21,41 @@ def fingerprint(value, salt):
 
 @dataclass(frozen=True)
 class Finding:
-    path: str
-    line: int
+    path: str | None  # file path, or ref name when type is "ref"
+    line: int | None
     kind: str
     value: str = field(repr=False)  # never leak the value through repr()
+    type: str = "file"  # file, filename, blob, commit, tag, ref
+    commit: str | None = None
+    blob: str | None = None
+    object: str | None = None  # the commit or tag holding a metadata finding
+    ref: str | None = None
+    field: str | None = None  # "message", "author-email", ...
+    occurrences: int = 1  # blob versions, commits or tags holding the value
 
-    def display(self, redact, salt):
+    def display(self, redact, salt, mask=str):
         shown = f"[sha256:{fingerprint(self.value, salt)}]" if redact else self.value
-        return f"{self.path}:{self.line}: {self.kind} {shown}"
+        path = None if self.path is None else mask(self.path)
+        line = "" if self.line is None else f":{self.line}"
+        if self.type == "ref":
+            return f"ref {path}: {self.kind} {shown}"
+        if self.type in ("commit", "tag"):
+            many = f" ({self.occurrences} occurrences)" if self.occurrences > 1 else ""
+            return (f"{self.type} {self.object[:12]}: {self.field}{line}: "
+                    f"{self.kind} {shown}{many}")
+        where = ["file name"] if self.type == "filename" else []
+        if self.commit:
+            where.append(f"commit {self.commit[:12]}")
+        elif self.ref:
+            where.append(f"ref {mask(self.ref)}")
+            if self.blob:
+                where.append(f"blob {self.blob[:12]}")
+        text = ", ".join(where)
+        if self.type == "blob" and self.occurrences > 1:
+            text += f"; {self.occurrences} versions"
+        if path is None:
+            path = f"blob {self.blob[:12]}"
+        return f"{path}{line}: {self.kind} {shown}" + (f" ({text})" if text else "")
 
 
 @dataclass(frozen=True)
@@ -36,11 +63,11 @@ class Allowed:
     finding: Finding
     entries: tuple  # the allowlist entries that except it
 
-    def display(self, redact, salt, denylist=None):
+    def display(self, redact, salt, denylist=None, mask=str):
         why = "; ".join(
             f"entry {e.number}: {_reason(e, self.finding.value, redact, denylist)}"
             for e in self.entries)
-        return f"allowed: {self.finding.display(redact, salt)} {why}"
+        return f"allowed: {self.finding.display(redact, salt, mask)} {why}"
 
 
 def _reason(entry, value, redact, denylist):
@@ -73,43 +100,122 @@ class ScanResult:
     files_scanned: int = 0
     skipped_binary: int = 0
     skipped_large: int = 0
+    # history scan only
+    commits_scanned: int = 0
+    tags_scanned: int = 0
+    refs_skipped: int = 0
+    submodules: int = 0
+
+
+def _unique(matches, denylist):
+    """Drop overlapping matches and flag those that may never be allowed."""
+    taken, out = [], []
+    for kind, start, end, value in matches:
+        if any(start < e and s < end for s, e in taken):
+            continue  # already reported (denylist wins over generic)
+        taken.append((start, end))
+        # A denylisted value stays a finding even when only a generic
+        # detector caught it (their token boundaries differ).
+        denied = kind == "denylist" or bool(denylist and value.lower() in denylist.values)
+        out.append((kind, end, value, denied))
+    return out
+
+
+def _denied_matches(text, denylist):
+    return [("denylist", s, e, v) for s, e, v in denylist.find(text)] if denylist else []
+
+
+def detect(text, denylist=None):
+    """Return [(line number, line, matches)] for the lines that match. It does
+    not depend on a path, so identical content only needs one call."""
+    out = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        matches = _denied_matches(line, denylist) + [tuple(m) for m in find_all(line)]
+        if matches:
+            out.append((lineno, line, _unique(matches, denylist)))
+    return out
+
+
+def detect_name(path, denylist=None):
+    """Matches in a file path, as (kind, end offset, value, denied)."""
+    matches = _denied_matches(path, denylist)
+    matches += [tuple(m) for m in find_all(path) + find_name_domains(path)]
+    return _unique(matches, denylist)
+
+
+def excepting(allowlist, path, line, value, denied):
+    """The allowlist entries that except a match (none: it is a finding)."""
+    return () if denied or not allowlist else tuple(allowlist.allows(path, line, value))
 
 
 def scan_text(text, path, denylist=None, allowlist=None):
     """Return (findings, generic findings excepted by the allowlist)."""
     findings, allowed = [], []
-    for lineno, line in enumerate(text.splitlines(), 1):
-        matches = []
-        if denylist:
-            matches += [("denylist", s, e, v) for s, e, v in denylist.find(line)]
-        matches += [tuple(m) for m in find_all(line)]
-        taken = []
-        for kind, start, end, value in matches:
-            if any(start < e and s < end for s, e in taken):
-                continue  # already reported (denylist wins over generic)
-            taken.append((start, end))
-            # A denylisted value stays a finding even when only a generic
-            # detector caught it (their token boundaries differ).
-            denied = kind == "denylist" or (denylist and value.lower() in denylist.values)
+    for lineno, line, matches in detect(text, denylist):
+        for kind, _, value, denied in matches:
             finding = Finding(path, lineno, kind, value)
-            entries = [] if denied or not allowlist else allowlist.allows(path, line, value)
+            entries = excepting(allowlist, path, line, value, denied)
             if entries:
-                allowed.append(Allowed(finding, tuple(entries)))
+                allowed.append(Allowed(finding, entries))
             else:
                 findings.append(finding)
     return findings, allowed
 
 
+def name_prefix(path, end):
+    """The path up to and including the segment where a match ends."""
+    cut = path.find("/", end)
+    return path if cut < 0 else path[:cut]
+
+
+class Grouped:
+    """Collects one finding per key and counts the places that hold it."""
+
+    def __init__(self):
+        self._items = {}
+
+    def add(self, finding, entries=()):
+        # Metadata has no path: group by field. A blob without a path stands alone.
+        lone = finding.type == "blob" and finding.path is None
+        key = (finding.type, finding.field, finding.path,
+               finding.blob if lone else None,
+               finding.kind, finding.value.lower(), entries)
+        item = self._items.setdefault(key, [finding, entries, set()])
+        item[2].add(finding.blob or finding.object)
+
+    def into(self, result):
+        for finding, entries, holders in self._items.values():
+            finding = replace(finding, occurrences=len(holders))
+            if entries:
+                result.allowed.append(Allowed(finding, entries))
+            else:
+                result.findings.append(finding)
+
+
+def add_name(grouped, path, denylist, allowlist, **where):
+    for kind, end, value, denied in detect_name(path, denylist):
+        entries = excepting(allowlist, path, "", value, denied)
+        grouped.add(Finding(name_prefix(path, end), None, kind, value,
+                            type="filename", **where), entries)
+
+
 def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
     skip = {os.path.realpath(p) for p in skip_paths}
     result = ScanResult()
+    names = Grouped()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_NAMES)
-        for name in sorted(filenames):
+        # A link to a directory is not walked, but its name gets published.
+        links = [d for d in dirnames if os.path.islink(os.path.join(dirpath, d))]
+        for name in sorted(filenames + links):
             if name in _SKIP_NAMES:
                 continue
             full = os.path.join(dirpath, name)
-            if os.path.islink(full) or os.path.realpath(full) in skip:
+            if not os.path.islink(full) and os.path.realpath(full) in skip:
+                continue
+            rel = os.path.relpath(full, root)
+            add_name(names, rel, denylist, allowlist)
+            if os.path.islink(full):
                 continue
             try:
                 if os.path.getsize(full) > MAX_FILE_BYTES:
@@ -119,13 +225,17 @@ def scan_tree(root, denylist=None, skip_paths=(), allowlist=None):
                     data = fh.read()
             except OSError:
                 continue
-            if b"\0" in data[:8192]:
+            if is_binary(data):
                 result.skipped_binary += 1
                 continue
             result.files_scanned += 1
-            rel = os.path.relpath(full, root)
             findings, allowed = scan_text(
                 data.decode("utf-8", errors="replace"), rel, denylist, allowlist)
             result.findings += findings
             result.allowed += allowed
+    names.into(result)
     return result
+
+
+def is_binary(data):
+    return b"\0" in data[:8192]

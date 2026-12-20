@@ -77,5 +77,34 @@ def find_home_paths(line):
     return out
 
 
+# Extensions that hide a domain used as a file name ("<host>.yml").
+_EXTENSIONS = frozenset(
+    "yml yaml json ini cfg conf toml txt md j2 env sh py crt cer key pem pub csr zone "
+    "hosts service network nix tf tfvars xml properties bak old orig example sample "
+    "bin log csv sql db png jpg svg pdf zip tar gz tgz xz p12 pfx kdbx pcap".split()
+)
+# Stems of conventional per-machine override files, which are not host names.
+_OVERRIDE_STEMS = frozenset(
+    {"settings", "config", "compose", "docker-compose", "application", "appsettings",
+     "env", "override"}
+)
+
+
+def find_name_domains(path):
+    """Internal domains followed by file extensions in a path segment."""
+    out, offset = [], 0
+    for segment in path.split("/"):
+        stem, dot, extension = segment.rpartition(".")
+        while dot and extension.lower() in _EXTENSIONS:
+            for m in find_internal_domains(stem):
+                labels = m.value.lower().split(".")
+                if labels[-1] == "local" and labels[-2] in _OVERRIDE_STEMS:
+                    continue
+                out.append(Match(m.kind, offset + m.start, offset + m.end, m.value))
+            stem, dot, extension = stem.rpartition(".")
+        offset += len(segment) + 1
+    return out
+
+
 def find_all(line):
     return find_private_ips(line) + find_internal_domains(line) + find_home_paths(line)
