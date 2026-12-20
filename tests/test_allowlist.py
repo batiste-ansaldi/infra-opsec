@@ -34,6 +34,26 @@ class AllowlistCase(unittest.TestCase):
         return run("scan", str(self.repo), *extra)
 
 
+class BroadPathTests(AllowlistCase):
+    WARNING = 'entry 1: paths "**" covers every file'
+
+    def test_double_star_is_warned_about(self):
+        for paths in (["**"], ["tests/**", "**"]):
+            with self.subTest(paths=paths):
+                self.write(FILENAME, entry("10.0.0.0/24", paths))
+                self.write("a.txt", "10.0.0.5\n")
+                code, _, err = self.scan()
+                self.assertEqual(code, 0, err)
+                self.assertIn(self.WARNING, err)
+
+    def test_narrower_paths_are_not(self):
+        self.write(FILENAME, entry("10.0.0.0/24", ["tests/**", "**/*.md"]))
+        self.write("a.txt", "10.0.0.5\n")
+        code, _, err = self.scan()
+        self.assertEqual(code, 1)
+        self.assertNotIn("covers every file", err)
+
+
 class AllowTests(AllowlistCase):
     def test_allowed_range_in_an_allowed_path_passes_and_is_counted(self):
         self.write(FILENAME, entry("10.0.0.0/24", ["tests/**"]))

@@ -16,11 +16,25 @@ matching part is masked (`host_vars/[redacted].yml`).
 
 Every mode accepts `--format json`: see [docs/json-output.md](docs/json-output.md).
 
+## What is not reported
+
+- A `.local` name immediately followed by `(`, or in the module path of a Python
+  import line (`threading.local()`, `from <package>.local import <name>`).
+  A host name written right before `(` is therefore missed.
+- Kubernetes cluster DNS: names ending in `cluster.local`.
+- A whole RFC 1918 block written with its own prefix (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`). The same address bare or with another
+  prefix is reported.
+- Home directories that name no person, such as `/home/runner` or `/home/linuxbrew`.
+
+A denylist still catches any of these.
+
 ## Tracked files
 
 `--tracked` reads the files listed by `git ls-files`, with their content as it is
 on disk. Untracked and ignored files are not read. PATH must be the repository
-root. It excludes `--history`.
+root. It excludes `--history`. An empty index while `HEAD` has files (a
+`--no-checkout` clone) exits `2`, even with `--allow-missing`.
 
 - A leak staged and then edited out on disk, but not committed, is **not seen**.
 - Submodules are not entered (counted, with a warning: scan each one). The target
@@ -89,7 +103,8 @@ reason = "Public sample used in the manual"   # mandatory
   directory level; `**` crosses levels.
 - A missing `reason`, an unknown key or an invalid range is an error (exit `2`).
 - Every run reports how many findings were allowed, and warns about entries that
-  allowed nothing. An entry without `paths` also gets a warning.
+  allowed nothing. An entry without `paths`, or with `"**"` among them, also
+  gets a warning.
 - To audit exceptions before publishing, `--show-allowed` lists each allowed
   finding with its location, detector, fingerprint and the entry's reason.
 - The file is published with your repository: **never put a real value in it**.

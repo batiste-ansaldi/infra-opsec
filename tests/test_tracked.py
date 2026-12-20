@@ -98,6 +98,31 @@ class TrackedTests(TrackedCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("tracked by git", err)
 
+    def test_empty_index_with_files_in_head_is_an_error(self):
+        commit(self.repo, {"a.conf": LEAK})
+        git(self.repo, "read-tree", "--empty")
+        for extra in ((), ("--allow-missing",), ("--format", "json")):
+            with self.subTest(extra=extra):
+                code, out, err = self.scan(*extra)
+                self.assertEqual((code, out), (2, ""), err)
+                self.assertIn("index is empty", err)
+
+    def test_no_checkout_clone_is_an_error(self):
+        clone = self.base / "clone"
+        git(self.base, "clone", "-q", "--no-checkout", str(self.repo), str(clone))
+        self.assertEqual(run("scan", str(clone), "--tracked")[0], 2)
+
+    def test_nothing_committed_or_an_empty_commit_is_clean(self):
+        for name, has_commit in (("unborn", False), ("empty", True)):
+            with self.subTest(name=name):
+                repo = self.base / name
+                repo.mkdir()
+                init_repo(repo)
+                if has_commit:
+                    commit(repo)
+                code, out, err = run("scan", str(repo), "--tracked")
+                self.assertEqual((code, out), (0, ""), err)
+
     def test_not_a_repository(self):
         plain = self.base / "plain"
         plain.mkdir()

@@ -1,7 +1,8 @@
 """Generic leak detectors. Each takes a line of text and returns Match objects.
 
 Known false positives: a version string that happens to be a private address
-is reported, and so is code that reads an attribute named like a suffix.
+is reported, and so is code that reads an attribute named like a suffix without
+calling or importing it.
 """
 import ipaddress
 import re
@@ -36,9 +37,18 @@ _DOMAIN = re.compile(
     re.IGNORECASE,
 )
 
+# The module path of a Python import statement. A plain import has to end there
+# (or at a comment), so that prose such as "import logs from <host>" is not one.
+_MODULE = r"[\w.]+(?:[ \t]+as[ \t]+\w+)?"
+_IMPORT = re.compile(
+    rf"\s*(?:from[ \t]+([\w.]+)[ \t]+import\b"
+    rf"|import[ \t]+({_MODULE}(?:[ \t]*,[ \t]*{_MODULE})*)(?=\s*(?:[#;]|$)))"
+)
+
 _HOME = re.compile(r"(?<![\w.~-])(/(?:home|Users)/)([A-Za-z0-9][A-Za-z0-9._-]*)")
 _NOT_PERSONAL = frozenset(
-    {"runner", "runneradmin", "user", "username", "example", "shared", "guest"}
+    {"runner", "runneradmin", "user", "username", "example", "shared", "guest",
+     "linuxbrew"}
 )
 
 
@@ -53,18 +63,40 @@ def _is_private_ipv4(text):
     return any(ip in net for net in _PRIVATE_NETS)
 
 
+def _is_whole_block(address, rest):
+    """An entire RFC 1918 block written with its own prefix names no network."""
+    ip = ipaddress.IPv4Address(address)
+    return any(ip == net.network_address and re.match(rf"/{net.prefixlen}(?!\w)", rest)
+               for net in _PRIVATE_NETS)
+
+
 def find_private_ips(line):
     return [
         Match("private-ip", m.start(1), m.end(1), m.group(1))
         for m in _IPV4.finditer(line)
         if _is_private_ipv4(m.group(1))
+        and not _is_whole_block(m.group(1), line[m.end(1):])
     ]
 
 
+def _is_code_or_cluster_dns(line, m, imported):
+    name = m.group(1).lower()
+    if name == "cluster.local" or name.endswith(".cluster.local"):
+        return True  # Kubernetes service names, the same in every cluster
+    if not name.endswith(".local"):
+        return False
+    if line.startswith("(", m.end(1)):
+        return True  # a call, such as threading.local()
+    return any(start <= m.start(1) and m.end(1) <= end for start, end in imported)
+
+
 def find_internal_domains(line):
+    statement = _IMPORT.match(line)
+    imported = [statement.span(g) for g in (1, 2) if statement and statement.group(g)]
     return [
         Match("internal-domain", m.start(1), m.end(1), m.group(1))
         for m in _DOMAIN.finditer(line)
+        if not _is_code_or_cluster_dns(line, m, imported)
     ]
 
 

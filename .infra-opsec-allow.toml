@@ -45,3 +45,8 @@ reason = "Invented sample for the home-path detector"
 value = "/Users/bob"
 paths = ["tests/**", "AGENTS.md"]
 reason = "Invented sample for the home-path detector"
+
+[[allow]]
+value = "mycluster.local"
+paths = ["tests/**"]
+reason = "Invented sample for the internal-domain detector"

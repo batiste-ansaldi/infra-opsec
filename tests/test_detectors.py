@@ -86,6 +86,64 @@ class InternalDomainTests(unittest.TestCase):
                 self.assertEqual(find_internal_domains(text), [])
 
 
+# One statement per source line, so that the self-audit reads them as imports too.
+IMPORT_LINES = """\
+from werkzeug.local import LocalProxy
+    from werkzeug.local import (
+import x.local
+import os, x.local as y
+import x.local  # why
+"""
+COMMENTED_IMPORT = """\
+from x.local import y  # on printer.local
+"""
+
+
+class DottedLocalInCodeTests(unittest.TestCase):
+    def test_call_and_python_import_are_ignored(self):
+        for text in ("data = threading.local()", *IMPORT_LINES.splitlines()):
+            with self.subTest(text=text):
+                self.assertEqual(find_internal_domains(text), [])
+
+    def test_host_names_are_still_reported(self):
+        for text in ("ssh printer.local", "printer.local (office)", "import os  # printer.local",
+                     "from printer.local we copy", "import logs from printer.local",
+                     'import_from("printer.local")', COMMENTED_IMPORT.strip()):
+            with self.subTest(text=text):
+                self.assertEqual(values(find_internal_domains, text), ["printer.local"])
+
+    def test_other_suffixes_are_not_affected(self):
+        self.assertEqual(values(find_internal_domains, "host1.lan(2)"), ["host1.lan"])
+        self.assertEqual(values(find_internal_domains, "import host1.lan"), ["host1.lan"])
+
+
+class ClusterDnsTests(unittest.TestCase):
+    def test_cluster_dns_is_ignored(self):
+        for text in ("svc.cluster.local", "db.prod.svc.cluster.local:5432",
+                     "cluster.local", "SVC.Cluster.Local."):
+            with self.subTest(text=text):
+                self.assertEqual(find_internal_domains(text), [])
+
+    def test_lookalike_is_reported(self):
+        self.assertEqual(values(find_internal_domains, "mycluster.local"), ["mycluster.local"])
+
+
+class WholeBlockTests(unittest.TestCase):
+    def test_block_with_its_own_prefix_is_ignored(self):
+        for text in ("10.0.0.0/8", "net: 172.16.0.0/12,", "192.168.0.0/16."):
+            with self.subTest(text=text):
+                self.assertEqual(find_private_ips(text), [])
+
+    def test_anything_else_is_reported(self):
+        for text, ip in (("10.0.0.0", "10.0.0.0"), ("10.0.0.0/24", "10.0.0.0"),
+                         ("10.0.0.0/16", "10.0.0.0"), ("10.0.0.0/80", "10.0.0.0"),
+                         ("10.0.0.5/8", "10.0.0.5"), ("10.0.0.0:8", "10.0.0.0"),
+                         ("192.168.255.0/16", "192.168.255.0"),
+                         ("172.31.255.0/12", "172.31.255.0")):
+            with self.subTest(text=text):
+                self.assertEqual(values(find_private_ips, text), [ip])
+
+
 class HomePathTests(unittest.TestCase):
     def test_home_and_users(self):
         self.assertEqual(values(find_home_paths, "cat /home/alice/.ssh/config"), ["/home/alice"])
@@ -96,6 +154,12 @@ class HomePathTests(unittest.TestCase):
                      "/home/runner/work", "/Users/Shared/x", "/home/<name>"):
             with self.subTest(text=text):
                 self.assertEqual(find_home_paths(text), [])
+
+    def test_linuxbrew_is_not_a_person(self):
+        self.assertEqual(find_home_paths("/home/linuxbrew/.linuxbrew/bin/brew"), [])
+
+    def test_name_starting_like_linuxbrew_is_reported(self):
+        self.assertEqual(values(find_home_paths, "/home/alice/linuxbrew"), ["/home/alice"])
 
     def test_trailing_dot_is_not_part_of_the_name(self):
         self.assertEqual(values(find_home_paths, "in /home/alice."), ["/home/alice"])

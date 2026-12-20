@@ -68,6 +68,9 @@ def main(argv=None):
     for entry in allowlist.entries:
         if entry.paths is None:
             warn(f"{ALLOWLIST}: entry {entry.number}: entry applies to the whole repository")
+        elif entry.covers_every_file:
+            warn(f'{ALLOWLIST}: entry {entry.number}: paths "**" covers every file '
+                 "(as broad as no paths)")
 
     denylist, skip = None, []
     if args.denylist:
